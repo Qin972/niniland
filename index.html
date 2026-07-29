@@ -352,6 +352,12 @@ body {
   font-size: 12px; padding: 2px 6px; border-radius: 4px; opacity: 0; transition: var(--transition);
 }
 .resource-item:hover .res-del { opacity: 1; }
+.resource-item .res-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+.resource-item .res-edit {
+  background: none; border: none; color: var(--text-secondary); cursor: pointer;
+  font-size: 12px; padding: 2px 6px; border-radius: 4px; transition: var(--transition);
+}
+.resource-item:hover .res-edit { color: var(--accent); }
 
 /* Input areas */
 .input-area { display: flex; gap: 8px; margin-bottom: 12px; }
@@ -756,7 +762,7 @@ tr:hover td { background: var(--bg-soft); }
 .modal-box h4 { margin: 0 0 14px; font-size: 15px; color: var(--text-primary); font-weight: 700; }
 .modal-field { margin-bottom: 11px; }
 .modal-field label { display: block; font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
-.modal-field input, .modal-field textarea {
+.modal-field input, .modal-field textarea, .modal-field select {
   width: 100%; box-sizing: border-box; padding: 8px 10px;
   border: 1px solid var(--border); border-radius: 9px;
   font-size: 13px; font-family: inherit; outline: none; background: var(--bg-soft);
@@ -1223,13 +1229,7 @@ tr:hover td { background: var(--bg-soft); }
       </div>
       <div class="card">
         <div class="card-header"><span class="bow-deco">🎀</span> AI与工具学习 · <span class="badge badge-custom">可自定义增减</span></div>
-        <div class="resource-list" id="aiResources">
-          <div class="resource-item"><span>ChatGPT / Claude 提示词工程</span><a class="res-link" href="https://www.bilibili.com/search?keyword=ChatGPT提示词教程" target="_blank">B站搜索 →</a></div>
-          <div class="resource-item"><span>Cursor / Copilot AI编程</span><a class="res-link" href="https://www.bilibili.com/search?keyword=Cursor教程" target="_blank">B站搜索 →</a></div>
-          <div class="resource-item"><span>Midjourney AI绘图</span><a class="res-link" href="https://www.bilibili.com/search?keyword=Midjourney教程" target="_blank">B站搜索 →</a></div>
-          <div class="resource-item"><span>Notion 效率管理</span><a class="res-link" href="https://www.bilibili.com/search?keyword=Notion教程" target="_blank">B站搜索 →</a></div>
-          <div class="resource-item"><span>飞书多维表格自动化</span><a class="res-link" href="https://www.bilibili.com/search?keyword=飞书多维表格教程" target="_blank">B站搜索 →</a></div>
-        </div>
+        <div class="resource-list" id="aiResources"></div>
         <div class="input-area" style="margin-top:12px"><input type="text" id="aiResourceInput" placeholder="添加你想学习的AI工具/资源..."><button onclick="addAIResource()">添加</button></div>
       </div>
     </div>
@@ -2210,7 +2210,11 @@ function loadData() {
       if (!data.fitnessDurations) data.fitnessDurations = {shoulder:60, glute:60, leg:60, core:45, rest:30};
       if (!data.savedLinks) data.savedLinks = {fitness:[],trending:[],inspiration:[],edit:[]};
       if (!data.jobs) data.jobs = [];
-      if (!data.aiResources) data.aiResources = [];
+      if (data.aiResources === undefined) data.aiResources = [];
+      if (!data.aiResourcesSeeded) {
+        data.aiResources = DEFAULT_AI_RESOURCES.map(r => ({...r}));
+        data.aiResourcesSeeded = true;
+      }
       if (!data.notes) data.notes = [];
       if (!data.foods) data.foods = [];
       if (!data.reflections) data.reflections = {};
@@ -2349,6 +2353,10 @@ function showModal(opts) {
     const val = (f.value !== undefined && f.value !== null) ? String(f.value) : '';
     if (f.type === 'textarea') {
       return `<div class="modal-field"><label>${esc(f.label)}</label><textarea data-k="${esc(f.key)}" rows="2" placeholder="${esc(f.placeholder || '')}">${esc(val)}</textarea></div>`;
+    }
+    if (f.type === 'select') {
+      const opts = (f.options || []).map(o => `<option value="${esc(o)}" ${String(o) === val ? 'selected' : ''}>${esc(o)}</option>`).join('');
+      return `<div class="modal-field"><label>${esc(f.label)}</label><select data-k="${esc(f.key)}">${opts}</select></div>`;
     }
     const itype = f.type === 'number' ? 'number' : 'text';
     return `<div class="modal-field"><label>${esc(f.label)}</label><input data-k="${esc(f.key)}" type="${itype}" value="${esc(val)}" placeholder="${esc(f.placeholder || '')}"></div>`;
@@ -4467,6 +4475,8 @@ function swapHotTopic(idx) {
 /* ========================================
    INSPIRATION (选题灵感)
    ======================================== */
+const INSPIRATION_CATS = ['减肥','vlog','美妆','穿搭','照片','好物分享','女性成长'];
+
 function getDailyInspiration() {
   // Return 3 per category, rotated daily; cached for swap persistence
   if (data.inspCache && data.inspCacheDate === today) return data.inspCache;
@@ -4490,11 +4500,11 @@ function renderInspiration() {
   const list = document.getElementById('inspirationList');
   if (!list) return;
   list.innerHTML = '';
-  const inspirations = getDailyInspiration();
-  const customs = data.inspirationCustom || [];
+  const rawInsp = getDailyInspiration() || [];
+  const inspirations = rawInsp.map((item, idx) => (item ? {...item, _type:'daily', _idx:idx} : null)).filter(Boolean);
+  const customs = (data.inspirationCustom || []).map((item, idx) => ({...item, _type:'custom', _idx:idx}));
   const filter = data.inspirationFilter || 'all';
-  const allItems = [...inspirations.map((item,idx) => ({...item, _type:'daily', _idx:idx})),
-                    ...customs.map((item,idx) => ({...item, _type:'custom', _idx:idx}))];
+  const allItems = [...inspirations, ...customs];
   const filtered = filter === 'all' ? allItems : allItems.filter(t => t.cat === filter);
   if (filtered.length === 0) {
     list.innerHTML = '<div class="empty-state"><div class="empty-icon">💡</div><p>暂无灵感，试试其他分类或自己添加</p></div>';
@@ -4525,8 +4535,9 @@ function renderInspiration() {
       </div>
       <div class="hot-card-actions">
         ${linkBtn}
+        <button class="action-btn" onclick="editInspiration('${item._type}', ${item._idx})">✏️ 编辑</button>
+        <button class="action-btn danger" onclick="deleteInspiration('${item._type}', ${item._idx})">🗑 删除</button>
         ${!isCustom ? `<button class="action-btn primary" onclick="swapInspiration(${item._idx})">🔄 换选题</button>` : ''}
-        ${isCustom ? `<button class="action-btn danger" onclick="deleteCustomInspiration(${item._idx})">🗑 删除</button>` : ''}
       </div>
     `;
     list.appendChild(card);
@@ -4561,6 +4572,58 @@ function deleteCustomInspiration(idx) {
     data.inspirationCustom.splice(idx, 1);
     saveData(); renderInspiration();
   }
+}
+
+// 编辑任意灵感（每日轮换项或自定义项）的具体内容
+function editInspiration(type, idx) {
+  let item;
+  if (type === 'custom') item = (data.inspirationCustom || [])[idx];
+  else { const arr = getDailyInspiration() || []; item = arr[idx]; }
+  if (!item) return;
+  showModal({
+    title: '编辑灵感',
+    fields: [
+      {key:'title', label:'标题', value: item.title || ''},
+      {key:'cat', label:'分类', type:'select', options: INSPIRATION_CATS, value: item.cat || ''},
+      {key:'why', label:'为什么做这个选题', type:'textarea', value: item.why || ''},
+      {key:'how', label:'如何改编', type:'textarea', value: item.how || ''},
+      {key:'link', label:'链接（选填）', value: item.link || ''}
+    ],
+    submitText: '保存',
+    onSubmit: (v) => {
+      const title = (v.title || '').trim();
+      if (!title) return;
+      const edited = {
+        title: title,
+        cat: v.cat || item.cat || '',
+        why: (v.why || '').trim(),
+        how: (v.how || '').trim(),
+        link: (v.link || '').trim(),
+        source: type === 'custom' ? 'custom' : (item.source || 'daily')
+      };
+      if (type === 'custom') {
+        (data.inspirationCustom || [])[idx] = edited;
+      } else {
+        const arr = getDailyInspiration() || [];
+        arr[idx] = edited;          // 替换为副本，避免污染 INSPIRATION_POOL 种子
+        data.inspCache = arr;
+      }
+      saveData(); renderInspiration();
+    }
+  });
+}
+
+// 删除任意灵感（每日轮换项或自定义项）
+function deleteInspiration(type, idx) {
+  if (type === 'custom') {
+    if (data.inspirationCustom) {
+      data.inspirationCustom.splice(idx, 1);
+    }
+  } else {
+    const arr = getDailyInspiration() || [];
+    if (arr[idx]) { arr[idx] = null; data.inspCache = arr; }  // 当日轮换内标记删除，次日刷新重置
+  }
+  saveData(); renderInspiration();
 }
 
 function saveInspoLink() {
@@ -4757,10 +4820,19 @@ function deleteJob(id) {
   saveData(); renderJobs();
 }
 
+const DEFAULT_AI_RESOURCES = [
+  {name:'ChatGPT / Claude 提示词工程', url:'https://www.bilibili.com/search?keyword=ChatGPT提示词教程'},
+  {name:'Cursor / Copilot AI编程', url:'https://www.bilibili.com/search?keyword=Cursor教程'},
+  {name:'Midjourney AI绘图', url:'https://www.bilibili.com/search?keyword=Midjourney教程'},
+  {name:'Notion 效率管理', url:'https://www.bilibili.com/search?keyword=Notion教程'},
+  {name:'飞书多维表格自动化', url:'https://www.bilibili.com/search?keyword=飞书多维表格教程'}
+];
+
 function addAIResource() {
   const input = document.getElementById('aiResourceInput');
   const name = input.value.trim();
   if (!name) return;
+  if (!data.aiResources) data.aiResources = [];
   data.aiResources.push({name, url:''});
   input.value = '';
   saveData(); renderAIResources();
@@ -4769,15 +4841,36 @@ function addAIResource() {
 function renderAIResources() {
   const container = document.getElementById('aiResources');
   if (!container) return;
-  // remove user-added items
-  container.querySelectorAll('.resource-item[data-user="1"]').forEach(e => e.remove());
-  data.aiResources.forEach(r => {
+  container.innerHTML = '';
+  (data.aiResources || []).forEach((r, idx) => {
     const div = document.createElement('div');
     div.className = 'resource-item';
-    div.dataset.user = '1';
+    const linkHtml = r.url ? `<a class="res-link" href="${esc(r.url)}" target="_blank">打开 →</a>` : '';
     div.innerHTML = `<span>${esc(r.name)}</span>` +
-      `<button class="res-del" onclick="deleteAIResource(${data.aiResources.indexOf(r)})">✕</button>`;
+      `<div class="res-actions">${linkHtml}` +
+      `<button class="res-edit" onclick="editAIResource(${idx})" title="编辑">✏️</button>` +
+      `<button class="res-del" onclick="deleteAIResource(${idx})" title="删除">✕</button></div>`;
     container.appendChild(div);
+  });
+}
+
+function editAIResource(idx) {
+  const r = (data.aiResources || [])[idx];
+  if (!r) return;
+  showModal({
+    title: '编辑 AI 资源',
+    fields: [
+      {key:'name', label:'名称', value: r.name || ''},
+      {key:'url', label:'链接（选填）', value: r.url || ''}
+    ],
+    submitText: '保存',
+    onSubmit: (v) => {
+      const name = (v.name || '').trim();
+      if (!name) return;
+      data.aiResources[idx].name = name;
+      data.aiResources[idx].url = (v.url || '').trim();
+      saveData(); renderAIResources();
+    }
   });
 }
 
@@ -5653,49 +5746,40 @@ function categorizeTask(text) {
 }
 
 function getTimeData(range) {
-  // 收集指定时间范围内所有已完成的任务
+  // 收集指定时间范围内所有「已完成」任务（含已存档的历史当天任务）的时长
   const now = new Date();
-  let startDate;
-  if (range === 'day') startDate = new Date(now);
-  else if (range === 'week') { startDate = new Date(now); startDate.setDate(now.getDate() - 6); }
-  else if (range === 'month') { startDate = new Date(now); startDate.setMonth(now.getMonth() - 1); }
-  else if (range === 'year') { startDate = new Date(now); startDate.setFullYear(now.getFullYear() - 1); }
-  
+  let start = null;
+  if (range === 'week') { start = new Date(now); start.setDate(now.getDate() - 6); }
+  else if (range === 'month') { start = new Date(now); start.setMonth(now.getMonth() - 1); }
+  else if (range === 'year') { start = new Date(now); start.setFullYear(now.getFullYear() - 1); }
+
   const timeMap = {};
   MODULE_CATEGORIES.forEach(c => { timeMap[c.name] = 0; });
   timeMap['其他'] = 0;
-  
-  // 当天任务
-  const todayTasks = (data.tasks.today || []).filter(t => t.done);
-  todayTasks.forEach(t => {
+
+  function addTaskTime(t) {
+    if (!t || !t.done) return;
     const cat = t.module || categorizeTask(t.text || '');
-    timeMap[cat] += (t.duration || 0);
-  });
-  
-  // 例行任务（当天）
-  const routineTasks = (data.tasks.routine || []).filter(t => t.done);
-  routineTasks.forEach(t => {
-    const cat = t.module || categorizeTask(t.text || '');
-    timeMap[cat] += (t.duration || 0);
-  });
-  
-  // 如果是周/月/年，还需要统计排期任务和其他天的任务（简化：用排期任务）
-  if (range !== 'day') {
-    (data.tasks.scheduled || []).forEach(t => {
-      if (t.done) {
-        const cat = t.module || categorizeTask(t.text || '');
-        timeMap[cat] += (t.duration || 0);
-      }
-    });
-    // 模拟历史数据：基于今天的数据乘以天数
-    const dayCount = range === 'week' ? 7 : range === 'month' ? 30 : 365;
-    Object.keys(timeMap).forEach(k => {
-      if (timeMap[k] > 0 && k !== '其他') {
-        timeMap[k] = Math.round(timeMap[k] * dayCount / Math.max(dayCount, 1));
-      }
-    });
+    timeMap[cat] = (timeMap[cat] || 0) + (Number(t.duration) || 0);
   }
-  
+
+  // 1) 当前未归档的任务（当天 / 例行 / 排期）
+  (data.tasks.today || []).forEach(addTaskTime);
+  (data.tasks.routine || []).forEach(addTaskTime);
+  (data.tasks.scheduled || []).forEach(t => { if (t.done) addTaskTime(t); });
+
+  // 2) 历史存档（跨天归档的当天任务）—— 这是之前缺失的关键来源
+  (data.taskArchive || []).forEach(day => {
+    if (!day || !day.date) return;
+    if (range === 'day') {
+      if (day.date !== getLocalToday()) return;
+    } else {
+      const d = new Date(day.date + 'T00:00:00');
+      if (isNaN(d.getTime()) || d < start) return;
+    }
+    (day.tasks || []).forEach(addTaskTime);
+  });
+
   return timeMap;
 }
 
