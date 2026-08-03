@@ -500,6 +500,19 @@ tr:hover td { background: var(--bg-soft); }
 .schedule-view { display: none; }
 .schedule-view.active { display: block; }
 
+/* Schedule navigation (browse past weeks/months) */
+.sched-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 2px 10px; }
+.sched-nav-label { font-size: 12px; color: var(--text-muted); font-weight: 600; }
+.sched-nav .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.week-archive { font-size: 10px; color: var(--purple-dark); background: var(--purple-light); border-radius: 4px; padding: 2px 5px; margin-top: 4px; }
+
+/* Archive editable mini buttons */
+.arch-mini {
+  border: none; background: transparent; cursor: pointer; font-size: 14px; line-height: 1;
+  padding: 2px 4px; border-radius: 6px; flex: none;
+}
+.arch-mini:hover { background: var(--bg-soft); }
+
 /* Timeline (Day view) */
 .timeline { display: flex; flex-direction: column; }
 .timeline-row { display: flex; gap: 12px; min-height: 44px; border-left: 2px solid var(--border-light); margin-left: 8px; position: relative; }
@@ -2628,39 +2641,113 @@ function deleteTask(type, id) {
 
 function openTaskArchive() {
   if (!data.taskArchive) data.taskArchive = [];
-  let body;
-  if (data.taskArchive.length === 0) {
-    body = '<p style="color:var(--text-muted);padding:14px 4px">还没有存档记录。跨天后，前一天的「当天任务」（已完成和未完成）会自动归档到这里，方便你回看。</p>';
-  } else {
-    body = data.taskArchive.map(day => {
-      const total = day.tasks.length;
-      const done = day.tasks.filter(t => t.done).length;
-      const items = day.tasks.map(t => {
-        const mod = t.module ? MODULE_CATEGORIES.find(c => c.name === t.module) : null;
-        const mins = (t.duration && t.duration > 0) ? ' <span style="color:var(--text-muted);font-size:12px;white-space:nowrap">' + t.duration + 'min</span>' : '';
-        const mbadge = mod ? ' <span style="background:' + mod.color + ';color:#fff;font-size:11px;padding:1px 7px;border-radius:10px;white-space:nowrap">' + mod.name + '</span>' : '';
-        return '<li style="padding:5px 0;display:flex;align-items:center;gap:8px;opacity:' + (t.done ? 0.5 : 1) + '">'
-          + '<span style="width:18px;flex:none">' + (t.done ? '✅' : '⬜') + '</span>'
-          + '<span style="flex:1">' + esc(t.text) + '</span>' + mins + mbadge + '</li>';
-      }).join('');
-      return '<div style="margin-bottom:14px;border:1px solid var(--border);border-radius:12px;overflow:hidden">'
-        + '<div style="background:var(--bg-soft);padding:9px 12px;font-weight:600;display:flex;justify-content:space-between;align-items:center">'
-        + '<span>📅 ' + esc(day.date) + '</span>'
-        + '<span style="color:var(--text-muted);font-weight:400;font-size:13px">' + done + '/' + total + ' 完成</span></div>'
-        + '<ul style="list-style:none;margin:0;padding:6px 12px 10px">' + items + '</ul></div>';
-    }).join('');
-  }
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay';
-  overlay.innerHTML = '<div class="modal-box" role="dialog" style="width:min(520px,94vw);max-height:84vh;display:flex;flex-direction:column">'
+  overlay.innerHTML = '<div class="modal-box" role="dialog" style="width:min(560px,94vw);max-height:86vh;display:flex;flex-direction:column">'
     + '<h4>📚 当天任务历史存档</h4>'
-    + '<div style="overflow:auto;flex:1">' + body + '</div>'
+    + '<div id="archiveBody" style="overflow:auto;flex:1"></div>'
     + '<div class="modal-actions"><button class="btn btn-sm" data-act="close">关闭</button></div>'
     + '</div>';
   document.body.appendChild(overlay);
   const close = () => overlay.remove();
   overlay.querySelector('[data-act="close"]').addEventListener('click', close);
   overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
+  const body = overlay.querySelector('#archiveBody');
+  body.innerHTML = renderArchiveBody();
+  body.addEventListener('click', e => {
+    const btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    const act = btn.dataset.act;
+    const date = btn.dataset.date;
+    const id = btn.dataset.id ? parseInt(btn.dataset.id) : null;
+    if (act === 'toggle') toggleArchiveTask(date, id);
+    else if (act === 'editTask') editArchiveTask(date, id);
+    else if (act === 'delTask') deleteArchiveTask(date, id);
+    else if (act === 'delDay') deleteArchiveDay(date);
+    else return;
+    if (act !== 'editTask') body.innerHTML = renderArchiveBody();
+  });
+}
+
+function renderArchiveBody() {
+  if (!data.taskArchive || data.taskArchive.length === 0) {
+    return '<p style="color:var(--text-muted);padding:14px 4px">还没有存档记录。跨天后，前一天的「当天任务」（已完成和未完成）会自动归档到这里，你可以回看、勾选、编辑或删除。</p>';
+  }
+  return data.taskArchive.map(day => {
+    const total = day.tasks.length;
+    const done = day.tasks.filter(t => t.done).length;
+    const items = day.tasks.map(t => {
+      const mod = t.module ? MODULE_CATEGORIES.find(c => c.name === t.module) : null;
+      const mins = (t.duration && t.duration > 0) ? ' <span style="color:var(--text-muted);font-size:12px;white-space:nowrap">' + t.duration + 'min</span>' : '';
+      const mbadge = mod ? ' <span style="background:' + mod.color + ';color:#fff;font-size:11px;padding:1px 7px;border-radius:10px;white-space:nowrap">' + mod.name + '</span>' : '';
+      return '<li style="padding:5px 0;display:flex;align-items:center;gap:6px;opacity:' + (t.done ? 0.5 : 1) + '">'
+        + '<button class="arch-mini" data-act="toggle" data-date="' + esc(day.date) + '" data-id="' + t.id + '" title="标记完成/未完成">' + (t.done ? '✅' : '⬜') + '</button>'
+        + '<span style="flex:1">' + esc(t.text) + '</span>' + mins + mbadge
+        + '<button class="arch-mini" data-act="editTask" data-date="' + esc(day.date) + '" data-id="' + t.id + '" title="编辑">✏️</button>'
+        + '<button class="arch-mini" data-act="delTask" data-date="' + esc(day.date) + '" data-id="' + t.id + '" title="删除">🗑</button>'
+        + '</li>';
+    }).join('');
+    return '<div style="margin-bottom:14px;border:1px solid var(--border);border-radius:12px;overflow:hidden">'
+      + '<div style="background:var(--bg-soft);padding:9px 12px;font-weight:600;display:flex;justify-content:space-between;align-items:center;gap:8px">'
+      + '<span>📅 ' + esc(day.date) + '</span>'
+      + '<span style="color:var(--text-muted);font-weight:400;font-size:13px;display:flex;align-items:center;gap:10px">' + done + '/' + total + ' 完成'
+      + '<button class="arch-mini" data-act="delDay" data-date="' + esc(day.date) + '" title="删除这一天的全部存档">🗑 删此日</button></span></div>'
+      + '<ul style="list-style:none;margin:0;padding:6px 12px 10px">' + items + '</ul></div>';
+  }).join('');
+}
+
+function toggleArchiveTask(date, id) {
+  const day = (data.taskArchive||[]).find(a => a.date === date);
+  if (!day) return;
+  const t = day.tasks.find(x => x.id === id);
+  if (!t) return;
+  t.done = !t.done;
+  saveData();
+  const b = document.getElementById('archiveBody');
+  if (b) b.innerHTML = renderArchiveBody();
+}
+
+function editArchiveTask(date, id) {
+  const day = (data.taskArchive||[]).find(a => a.date === date);
+  if (!day) return;
+  const t = day.tasks.find(x => x.id === id);
+  if (!t) return;
+  showModal({
+    title: '编辑存档任务',
+    fields: [
+      { key:'text', label:'任务内容', value: t.text, type:'text' },
+      { key:'duration', label:'时长(分钟)', value: (t.duration||0), type:'number' },
+      { key:'done', label:'是否完成', type:'select', value: t.done ? '是' : '否', options:['否','是'] }
+    ],
+    onSubmit: (v) => {
+      if (!v) return;
+      t.text = v.text.trim() || t.text;
+      t.duration = parseInt(v.duration) || 0;
+      t.done = (v.done === '是');
+      saveData();
+      const b = document.getElementById('archiveBody');
+      if (b) b.innerHTML = renderArchiveBody();
+    }
+  });
+}
+
+function deleteArchiveTask(date, id) {
+  showConfirm('确定删除这条存档任务？', () => {
+    const day = (data.taskArchive||[]).find(a => a.date === date);
+    if (!day) return;
+    day.tasks = day.tasks.filter(x => x.id !== id);
+    if (day.tasks.length === 0) {
+      data.taskArchive = data.taskArchive.filter(a => a.date !== date);
+    }
+    saveData();
+  });
+}
+
+function deleteArchiveDay(date) {
+  showConfirm('确定删除 ' + date + ' 这一天的全部存档？', () => {
+    data.taskArchive = (data.taskArchive||[]).filter(a => a.date !== date);
+    saveData();
+  });
 }
 
 function editTask(type, id) {
@@ -5865,7 +5952,29 @@ function switchTimeRange(range) {
 /* ========================================
    SCHEDULE MODAL
    ======================================== */
+/* ===== 日程一览：可前后浏览过去/最近的日/周/月计划 ===== */
+let schedDayOffset = 0, schedWeekOffset = 0, schedMonthOffset = 0;
+function dateForOffset(off) { const d = new Date(); d.setDate(d.getDate() - off); return d; }
+function schedNavHTML(view) {
+  const prevFn = {day:'dayPrev',week:'weekPrev',month:'monthPrev'}[view];
+  const nextFn = {day:'dayNext',week:'weekNext',month:'monthNext'}[view];
+  const off = view==='day'?schedDayOffset:view==='week'?schedWeekOffset:schedMonthOffset;
+  const atToday = off <= 0;
+  return `<div class="sched-nav">
+    <button class="btn btn-sm btn-outline" onclick="${prevFn}()">◀ 更早</button>
+    <span class="sched-nav-label">${atToday?'当前':'历史'}</span>
+    <button class="btn btn-sm btn-outline" ${atToday?'disabled':''} onclick="${nextFn}()">最近 ▶</button>
+  </div>`;
+}
+function dayPrev(){ schedDayOffset++; renderDayView(); }
+function dayNext(){ if(schedDayOffset>0){schedDayOffset--; renderDayView();} }
+function weekPrev(){ schedWeekOffset++; renderWeekView(); }
+function weekNext(){ if(schedWeekOffset>0){schedWeekOffset--; renderWeekView();} }
+function monthPrev(){ schedMonthOffset++; renderMonthView(); }
+function monthNext(){ if(schedMonthOffset>0){schedMonthOffset--; renderMonthView();} }
+
 function openSchedule() {
+  schedDayOffset = 0; schedWeekOffset = 0; schedMonthOffset = 0;
   document.getElementById('scheduleOverlay').classList.add('show');
   renderDayView(); renderWeekView(); renderMonthView();
 }
@@ -5887,24 +5996,33 @@ function switchScheduleView(view) {
 function renderDayView() {
   const container = document.getElementById('scheduleDayView');
   if (!container) return;
-  // collect all timed tasks
-  const timed = [];
-  (data.tasks.today || []).forEach(t => { if (t.time) timed.push({...t, type:'today'}); });
-  (data.tasks.routine || []).forEach(t => { if (t.time) timed.push({...t, type:'routine'}); });
+  const d = dateForOffset(schedDayOffset);
+  const dateStr = fmtDate(d);
+  const isToday = schedDayOffset === 0;
+  const timed = [], untimed = [];
+  const addTask = (t, type) => { const o = Object.assign({}, t); o._type = type; (t.time ? timed : untimed).push(o); };
+  if (isToday) {
+    (data.tasks.today||[]).forEach(t => addTask(t,'today'));
+    (data.tasks.routine||[]).forEach(t => addTask(t,'routine'));
+  } else {
+    const arc = (data.taskArchive||[]).find(a => a.date === dateStr);
+    (arc ? arc.tasks : []).forEach(t => addTask(t,'archive'));
+  }
   timed.sort((a,b) => (a.time||'').localeCompare(b.time||''));
-  const untimed = [
-    ...(data.tasks.today||[]).filter(t => !t.time).map(t => ({...t, type:'today'})),
-    ...(data.tasks.routine||[]).filter(t => !t.time).map(t => ({...t, type:'routine'}))
-  ];
-  let html = '<div class="timeline">';
+  let html = schedNavHTML('day');
+  html += `<div style="padding:2px 12px 8px;font-weight:600;color:var(--purple-dark)">${esc(dateStr)} ${isToday?'· 今天':''}</div>`;
+  html += '<div class="timeline">';
   for (let h = 6; h <= 23; h++) {
     const hh = String(h).padStart(2,'0') + ':00';
     const tasksAtHour = timed.filter(t => t.time && t.time.startsWith(String(h).padStart(2,'0')));
     html += `<div class="timeline-row"><div class="timeline-hour">${hh}</div><div class="timeline-content">`;
     if (tasksAtHour.length) {
       tasksAtHour.forEach(t => {
+        const onToggle = isToday
+          ? `toggleTask('${t._type}',${t.id});renderDayView()`
+          : `toggleArchiveTask('${dateStr}',${t.id});renderDayView()`;
         html += `<div class="timeline-task ${t.done?'done':''}">
-          <input type="checkbox" ${t.done?'checked':''} onclick="toggleTask('${t.type}',${t.id});renderDayView()">
+          <input type="checkbox" ${t.done?'checked':''} onclick="${onToggle}">
           <span class="timeline-task-time">${esc(t.time)}</span>
           <span class="timeline-task-text">${esc(t.text)}${t.duration?' ('+t.duration+'min)':''}</span>
         </div>`;
@@ -5920,12 +6038,18 @@ function renderDayView() {
   if (untimed.length) {
     html += '<div class="untimed-section"><h4>📋 未排时间任务</h4>';
     untimed.forEach(t => {
+      const onToggle = isToday
+        ? `toggleTask('${t._type}',${t.id});renderDayView()`
+        : `toggleArchiveTask('${dateStr}',${t.id});renderDayView()`;
       html += `<div class="timeline-task ${t.done?'done':''}">
-        <input type="checkbox" ${t.done?'checked':''} onclick="toggleTask('${t.type}',${t.id});renderDayView()">
+        <input type="checkbox" ${t.done?'checked':''} onclick="${onToggle}">
         <span class="timeline-task-text">${esc(t.text)}</span>
       </div>`;
     });
     html += '</div>';
+  }
+  if (!isToday && (!data.taskArchive || !data.taskArchive.find(a => a.date === dateStr))) {
+    html += '<p style="color:var(--text-muted);padding:10px 12px">这一天还没有存档记录。</p>';
   }
   container.innerHTML = html;
 }
@@ -5934,33 +6058,32 @@ function renderWeekView() {
   const container = document.getElementById('scheduleWeekView');
   if (!container) return;
   const now = new Date();
-  const weekStart = new Date(now);
-  weekStart.setDate(now.getDate() - now.getDay() + 1); // Monday
+  const thisMonday = new Date(now); thisMonday.setDate(now.getDate() - now.getDay() + 1); // Monday
+  const weekStart = new Date(thisMonday); weekStart.setDate(thisMonday.getDate() - schedWeekOffset * 7);
   const dayNames = ['周一','周二','周三','周四','周五','周六','周日'];
-  let html = '<div class="week-grid">';
+  const sunday = new Date(weekStart); sunday.setDate(weekStart.getDate() + 6);
+  const isThisWeek = schedWeekOffset === 0;
+  let html = schedNavHTML('week');
+  html += `<div style="padding:2px 12px 8px;font-weight:600;color:var(--purple-dark)">${weekStart.getMonth()+1}/${weekStart.getDate()} - ${sunday.getMonth()+1}/${sunday.getDate()} ${isThisWeek?'· 本周':'· 周计划'}</div>`;
+  html += '<div class="week-grid">';
   for (let i = 0; i < 7; i++) {
     const d = new Date(weekStart);
     d.setDate(weekStart.getDate() + i);
     const dateStr = fmtDate(d);
-    const isToday = dateStr === today;
-    // find scheduled tasks for this day
     const dayTasks = (data.tasks.scheduled||[]).filter(t => {
       return t.deadline === dateStr || (t.startDate && t.startDate <= dateStr && t.deadline >= dateStr);
     });
-    // today's tasks
-    let todayTasks = [];
-    if (isToday) todayTasks = (data.tasks.today||[]).filter(t => !t.done).slice(0,3);
-    html += `<div class="week-day ${isToday?'today':''}">
+    const arc = (data.taskArchive||[]).find(a => a.date === dateStr);
+    const arcInfo = arc ? `<div class="week-archive">📚 归档 ${arc.tasks.filter(x=>x.done).length}/${arc.tasks.length}</div>` : '';
+    html += `<div class="week-day ${isThisWeek && dateStr===today?'today':''}">
       <div class="week-day-header">${dayNames[i]} ${d.getMonth()+1}/${d.getDate()}</div>`;
     if (dayTasks.length) {
       dayTasks.forEach(t => {
         html += `<div class="week-task priority-${t.priority||'normal'}">${esc(t.text)}</div>`;
       });
     }
-    if (isToday && todayTasks.length) {
-      todayTasks.forEach(t => { html += `<div class="week-task" style="border-left-color:var(--pink)">${esc(t.text)}</div>`; });
-    }
-    if (!dayTasks.length && !todayTasks.length) {
+    html += arcInfo;
+    if (!dayTasks.length && !arc) {
       html += '<div class="week-no-tasks">—</div>';
     }
     html += '</div>';
@@ -5973,25 +6096,31 @@ function renderMonthView() {
   const container = document.getElementById('scheduleMonthView');
   if (!container) return;
   const now = new Date();
-  const year = now.getFullYear(), month = now.getMonth();
+  const base = new Date(now.getFullYear(), now.getMonth() - schedMonthOffset, 1);
+  const year = base.getFullYear(), month = base.getMonth();
   const firstDay = new Date(year, month, 1);
   const lastDay = new Date(year, month + 1, 0);
   const startWeekday = firstDay.getDay() === 0 ? 6 : firstDay.getDay() - 1; // Monday-based
   const dayNames = ['一','二','三','四','五','六','日'];
-  let html = '<div class="month-grid">';
-  dayNames.forEach(d => { html += `<div class="month-header-cell">周${d}</div>`; });
+  const isThisMonth = schedMonthOffset === 0;
+  let html = schedNavHTML('month');
+  html += `<div style="padding:2px 12px 8px;font-weight:600;color:var(--purple-dark)">${year}年${month+1}月 ${isThisMonth?'· 本月':'· 月计划'}</div>`;
+  html += '<div class="month-grid">';
+  dayNames.forEach(dn => { html += `<div class="month-header-cell">周${dn}</div>`; });
   // empty cells before first day
   for (let i = 0; i < startWeekday; i++) { html += '<div class="month-cell other-month"></div>'; }
   for (let d = 1; d <= lastDay.getDate(); d++) {
     const dateStr = `${year}-${String(month+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
-    const isToday = dateStr === today;
+    const isToday = isThisMonth && dateStr === today;
     const tasks = (data.tasks.scheduled||[]).filter(t => t.deadline === dateStr);
-    html += `<div class="month-cell ${isToday?'today':''} ${tasks.length?'has-tasks':''}">
+    const arc = (data.taskArchive||[]).find(a => a.date === dateStr);
+    const arcDot = arc ? `<div class="month-task-dot" style="background:var(--purple-light);color:var(--purple-dark)">📚${arc.tasks.filter(x=>x.done).length}/${arc.tasks.length}</div>` : '';
+    html += `<div class="month-cell ${isToday?'today':''} ${(tasks.length||arc)?'has-tasks':''}">
       <div class="month-date">${d}</div>`;
     tasks.forEach(t => {
       html += `<div class="month-task-dot">${esc(t.text.substring(0,8))}${t.text.length>8?'...':''}</div>`;
     });
-    html += '</div>';
+    html += arcDot + '</div>';
   }
   html += '</div>';
   container.innerHTML = html;
