@@ -2631,7 +2631,17 @@ function addTask(type) {
 
 function toggleTask(type, id) {
   const t = data.tasks[type].find(x => x.id === id);
-  if (t) { t.done = !t.done; saveData(); renderTasks(); }
+  if (t) {
+    const wasDone = t.done;
+    t.done = !t.done;
+    if (type === 'scheduled' && t.done && !wasDone) {
+      // 排期任务完成后自动归档：从活跃列表移出，存入历史存档
+      archiveScheduledTask(t);
+      data.tasks.scheduled = data.tasks.scheduled.filter(x => x.id !== id);
+      if (typeof renderWeekView === 'function') { renderWeekView(); renderMonthView(); }
+    }
+    saveData(); renderTasks();
+  }
 }
 
 function deleteTask(type, id) {
@@ -2639,12 +2649,24 @@ function deleteTask(type, id) {
   saveData(); renderTasks();
 }
 
+// 将已完成的排期任务归档到历史存档（按 deadline 日期归类，缺省归入今天）
+function archiveScheduledTask(task) {
+  if (!data.taskArchive) data.taskArchive = [];
+  const dateStr = (task.deadline && String(task.deadline).length) ? task.deadline : today;
+  let entry = data.taskArchive.find(a => a.date === dateStr);
+  if (!entry) { entry = { date: dateStr, tasks: [] }; data.taskArchive.push(entry); }
+  if (!entry.tasks.find(x => x.id === task.id)) {
+    entry.tasks.push(Object.assign({}, task, { done: true }));
+  }
+  if (data.taskArchive.length > 120) data.taskArchive = data.taskArchive.slice(0, 120);
+}
+
 function openTaskArchive() {
   if (!data.taskArchive) data.taskArchive = [];
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay';
   overlay.innerHTML = '<div class="modal-box" role="dialog" style="width:min(560px,94vw);max-height:86vh;display:flex;flex-direction:column">'
-    + '<h4>📚 当天任务历史存档</h4>'
+    + '<h4>📚 历史存档（当天任务 + 排期完成）</h4>'
     + '<div id="archiveBody" style="overflow:auto;flex:1"></div>'
     + '<div class="modal-actions"><button class="btn btn-sm" data-act="close">关闭</button></div>'
     + '</div>';
@@ -2671,7 +2693,7 @@ function openTaskArchive() {
 
 function renderArchiveBody() {
   if (!data.taskArchive || data.taskArchive.length === 0) {
-    return '<p style="color:var(--text-muted);padding:14px 4px">还没有存档记录。跨天后，前一天的「当天任务」（已完成和未完成）会自动归档到这里，你可以回看、勾选、编辑或删除。</p>';
+    return '<p style="color:var(--text-muted);padding:14px 4px">还没有存档记录。以下两种情况会自动归档到这里：① 跨天后，前一天的「当天任务」（已完成和未完成）；② 你勾选完成的「排期任务」。归档后可在下方回看、勾选、编辑或删除。</p>';
   }
   return data.taskArchive.map(day => {
     const total = day.tasks.length;
